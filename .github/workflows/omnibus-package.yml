@@ -164,6 +164,10 @@ jobs:
         shell: bash
         run: scripts/omnibus/patch-assets-install.sh omnibus-gitlab
 
+      - name: Let Workhorse fetch the Go version its go.mod needs
+        shell: bash
+        run: scripts/omnibus/patch-go-toolchain.sh omnibus-gitlab
+
       - name: Stop the omnibus gem retrying a deterministic build failure
         shell: bash
         run: scripts/omnibus/patch-build-retries.sh omnibus-gitlab
