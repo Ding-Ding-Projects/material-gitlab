@@ -10,7 +10,7 @@ name: Omnibus package
 # two hours. The concurrency group below never cancels a running build; GitHub keeps at
 # most one pending run per group, so a burst of pushes queues one build of the newest
 # commit instead of one build per push. Push runs use the same defaults as a dispatch:
-# omnibus-gitlab 19.3.0+ce.0, publish the release, push the image.
+# omnibus-gitlab 19.7.0+ce.0, publish the release, push the image.
 #
 # Every shell step calls a committed script under scripts/omnibus/. The scripts are the
 # single implementation, so a local run on a Linux Docker host and this workflow cannot
@@ -37,7 +37,7 @@ on:
       omnibus_ref:
         description: 'omnibus-gitlab ref to build with (must match this tree)'
         required: true
-        default: '19.3.0+ce.0'
+        default: '19.7.0+ce.0'
       gitlab_ref:
         description: 'Ref of this fork to package. Defaults to the triggering commit.'
         required: false
@@ -63,7 +63,7 @@ concurrency:
 
 env:
   # Push events carry no inputs; these resolve to the dispatch defaults in that case.
-  OMNIBUS_REF: ${{ inputs.omnibus_ref || '19.3.0+ce.0' }}
+  OMNIBUS_REF: ${{ inputs.omnibus_ref || '19.7.0+ce.0' }}
   ATTACH_TO_RELEASE: ${{ github.event_name == 'push' || inputs.attach_to_release }}
   PUSH_IMAGE_INPUT: ${{ github.event_name == 'push' || inputs.push_image }}
   GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.ORG_TOKEN || secrets.GITHUB_TOKEN }}

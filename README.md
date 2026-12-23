@@ -385,7 +385,7 @@ licence prompts.
 
 A lighter, unverified alternative to building a full Omnibus package: compile this tree's frontend
 assets standalone (see [step 4](#4-build-from-source-on-windows) on Windows, or
-`yarn install && yarn webpack-prod` on Linux, neither of which needs the Rails stack) and layer the
+`yarn install && yarn rspack-prod` on Linux, neither of which needs the Rails stack) and layer the
 resulting `public/assets` plus the changed `app/views` onto the official `gitlab/gitlab-ce` image at
 a matching version. Nobody has built or tested this route. The base image and tree versions must be
 kept pinned in step — the tree is `19.8.0-pre` while the most recently published upstream package was
