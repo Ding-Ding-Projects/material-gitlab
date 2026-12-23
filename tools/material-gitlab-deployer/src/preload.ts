@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('host', {
   problemsSignIn: () => ipcRenderer.invoke('problems:signin'),
   sendProblems: () => ipcRenderer.invoke('problems:send'),
   clearProblems: () => ipcRenderer.invoke('problems:clear'),
+  apiSend: (req: unknown, scopes: unknown) => ipcRenderer.invoke('api:send', req, scopes),
   windowControl: (what: string) => ipcRenderer.send('window:control', what),
   onOutput: listen('host:output'),
   onDone: listen('host:done'),

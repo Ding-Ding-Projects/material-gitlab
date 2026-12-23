@@ -230,3 +230,30 @@ test('private problem log: redaction, grouping, stable batch ids, hourly limit a
   assert.deepEqual(P.sendBlockers(saved, { login: 'other', owner: 'me', name: 'log2', id: 5, private: false, push: false }), ['account-changed', 'repo-renamed', 'repo-public', 'no-write-access']);
   assert.equal(P.makeBatch([], new Date()), null);
 });
+
+test('API runner: Postman variable precedence, prepared requests and collection round trip', () => {
+  const A = require('../dist/core/apiRunner.js');
+  const scopes = { local: [{ key: 'a', value: 'local' }], environment: [{ key: 'a', value: 'env' }, { key: 'host', value: 'https://example.test' }], collection: [{ key: 'b', value: 'col' }], global: [{ key: 'b', value: 'glob' }, { key: 'c', value: 'glob', enabled: false }] };
+  assert.deepEqual(A.resolve('{{a}} {{b}} {{c}}', scopes), { text: 'local col {{c}}', missing: ['c'] });
+  const req = { ...A.blankRequest(), method: 'POST', url: '{{host}}/v1/items', query: [{ key: 'q', value: '{{b}}' }], headers: [{ key: 'X-Off', value: '1', enabled: false }], auth: { type: 'bearer', token: 'tok' }, body: { mode: 'raw', raw: '{"a":"{{a}}"}', language: 'json' } };
+  const p = A.prepare(req, scopes);
+  assert.equal(p.ok, true);
+  assert.equal(p.url, 'https://example.test/v1/items?q=col');
+  assert.equal(p.headers.Authorization, 'Bearer tok');
+  assert.equal(p.headers['Content-Type'], 'application/json');
+  assert.equal(p.headers['X-Off'], undefined);
+  assert.equal(p.body, '{"a":"local"}');
+  assert.equal(A.prepare({ ...req, url: 'file:///etc/passwd' }, scopes).error, 'protocol');
+  assert.equal(A.prepare({ ...req, method: 'GET' }, scopes).body, undefined);
+  const basic = A.prepare({ ...req, auth: { type: 'basic', username: 'u', password: 'p' } }, scopes);
+  assert.equal(basic.headers.Authorization, `Basic ${Buffer.from('u:p').toString('base64')}`);
+  const col = { name: 'C', variables: [{ key: 'host', value: 'x' }], folders: [{ id: 'f', name: 'Users', items: [req] }], items: [A.blankRequest('Ping')] };
+  const back = A.importPostman(JSON.parse(JSON.stringify(A.exportPostman(col))));
+  assert.equal(back.name, 'C');
+  assert.equal(back.folders[0].name, 'Users');
+  assert.equal(back.folders[0].items[0].method, 'POST');
+  assert.equal(back.folders[0].items[0].auth.token, 'tok');
+  assert.equal(back.folders[0].items[0].body.raw, '{"a":"{{a}}"}');
+  assert.equal(back.items[0].name, 'Ping');
+  assert.throws(() => A.importPostman({ hello: 1 }));
+});

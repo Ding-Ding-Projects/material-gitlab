@@ -2,6 +2,9 @@
 // from the public catalog (with a labelled placeholder when it cannot load).
 
 type ProblemState = { enabled: boolean; repo: null | { owner: string; name: string; login: string }; count: number; preview: null | { id: string; entries: Array<{ category: string; code: string; count: number; versions: string[] }> }; next: number; lastSentAt: number; lastError: string; ghReady: boolean };
+type ApiKV = { key: string; value: string; enabled?: boolean };
+type ApiReq = { id: string; name: string; method: string; url: string; headers: ApiKV[]; query: ApiKV[]; auth: { type: 'none' } | { type: 'bearer'; token: string } | { type: 'basic'; username: string; password: string } | { type: 'apikey'; key: string; value: string; in: 'header' | 'query' }; body: { mode: 'none' } | { mode: 'raw'; raw: string; language: 'json' | 'text' | 'xml' } | { mode: 'urlencoded'; urlencoded: ApiKV[] } };
+type ApiResult = { ok: true; status: number; statusText: string; ms: number; size: number; truncated: boolean; headers: Array<[string, string]>; body: string; url: string; missing: string[] } | { ok: false; error: string; missing: string[] };
 interface HostApi {
   info(): Promise<AppInfo>;
   run(action: Action, consent: boolean): Promise<RunResult>;
@@ -21,6 +24,7 @@ interface HostApi {
   applyVocabulary(text: string): Promise<VocabResult>;
   clearVocabulary(): Promise<boolean>;
   restartToUpdate(): Promise<boolean>;
+  apiSend(req: ApiReq, scopes: { local?: ApiKV[]; environment?: ApiKV[]; collection?: ApiKV[]; global?: ApiKV[] }): Promise<ApiResult>;
   problems(): Promise<ProblemState>;
   setProblems(v: { enabled?: boolean; owner?: string; name?: string }): Promise<{ ok: boolean; error?: string; state?: ProblemState }>;
   problemsSignIn(): Promise<boolean>;
@@ -205,6 +209,21 @@ const S: Record<string, Entry> = {
   'docs.bad': ['That pattern is not valid; showing every article.', 'Bad pattern; showing all.', '樣式唔啱，顯示全部文章。', '樣式唔啱。'],
   'docs.none': ['No article matches.', 'Nothing matches.', '冇文章符合。', '冇嘢啱。'],
   'docs.count': ['{n} of {total} articles', '{n}/{total}', '{total} 篇入面 {n} 篇', '{n}/{total}'],
+  'api.title': ['API runner', 'API', 'API 測試台', 'API'],
+  'api.lead': ['Send HTTP requests with every common method, headers, query, body and auth. Use double-brace variables from an environment, the collection or globals, and import or export Postman collections. Requests are sent by this app, and nothing is shared.', 'Send requests, use double-brace variables, import and export Postman collections.', '用常見方法、標頭、查詢、內容同驗證發送 HTTP 請求。可以用環境、集合或者全域嘅雙括號變數，亦可以匯入匯出 Postman 集合。請求由呢個程式發出，唔會分享任何嘢。', '發請求、用雙括號變數、匯入匯出 Postman。'],
+  'api.send': ['Send', 'Send', '發送', '射'],
+  'api.new': ['New request', 'New', '新請求', '新'],
+  'api.import': ['Import Postman collection', 'Import', '匯入 Postman 集合', '匯入'],
+  'api.export': ['Export Postman collection', 'Export', '匯出 Postman 集合', '匯出'],
+  'api.env': ['Environment', 'Env', '環境', '環境'],
+  'api.vars': ['Variables (key=value, one per line)', 'Vars', '變數（key=value，每行一個）', '變數'],
+  'api.headers': ['Headers (Name: value, one per line)', 'Headers', '標頭（Name: value，每行一個）', '標頭'],
+  'api.query': ['Query (key=value, one per line)', 'Query', '查詢（key=value，每行一個）', '查詢'],
+  'api.body': ['Body', 'Body', '內容', '內容'],
+  'api.auth': ['Auth', 'Auth', '驗證', '驗證'],
+  'api.missing': ['Not set: {names}', 'Missing: {names}', '未設定：{names}', '冇設：{names}'],
+  'api.response': ['Response', 'Response', '回應', '回應'],
+  'api.bad': ['Could not send: {why}', 'Failed: {why}', '發送唔到：{why}', '射唔到：{why}'],
   'draw.title': ['Drawing board', 'Draw', '畫板', '畫畫'],
   'draw.lead': ['Draw or annotate with seven pens. Keys 1 to 7 pick a pen, E the eraser, Shift keeps a line straight. Strokes stay on this computer.', 'Seven pens, 1 to 7; E erases; Shift for straight lines.', '用七支筆畫畫或者標註。1 至 7 揀筆，E 係擦膠，Shift 畫直線。筆跡只留喺呢部電腦。', '七支筆，1 至 7 揀，E 擦，Shift 直線。'],
   'tab.tools': ['Tools', 'Tools', '工具', '工具'],
@@ -2070,7 +2089,19 @@ type B64 = {
   sniff(b: Uint8Array): string; sha256(b: Uint8Array): Promise<string>;
 };
 const B64 = (window as unknown as { MaterialBase64?: B64 }).MaterialBase64;
-let toolPage: 'base64' | 'draw' = 'base64';
+let toolPage: 'base64' | 'draw' | 'api' = 'base64';
+type ApiStore = { collection: { name: string; variables: ApiKV[]; folders: Array<{ id: string; name: string; items: ApiReq[] }>; items: ApiReq[] }; envs: Array<{ name: string; vars: ApiKV[] }>; env: number; globals: ApiKV[]; current: string };
+const API_KEY = 'material-gitlab-host.api.v1';
+const apiBlank = (): ApiReq => ({ id: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: 'New request', method: 'GET', url: '{{host}}/api/v4/version', headers: [], query: [], auth: { type: 'none' }, body: { mode: 'none' } });
+let api: ApiStore = (() => { try { const v = JSON.parse(localStorage.getItem(API_KEY) || 'null'); if (v && v.collection) return v; } catch { /* fresh */ } const r = apiBlank(); return { collection: { name: 'My requests', variables: [], folders: [], items: [r] }, envs: [{ name: 'Local', vars: [{ key: 'host', value: 'http://localhost:8929' }] }], env: 0, globals: [], current: r.id }; })();
+let apiResult: ApiResult | null = null;
+let apiBusy = false;
+let apiNote = '';
+const apiSave = () => { try { localStorage.setItem(API_KEY, JSON.stringify(api)); } catch { /* storage full */ } };
+const apiAll = () => [...api.collection.items, ...api.collection.folders.flatMap((f) => f.items)];
+const apiCur = () => apiAll().find((r) => r.id === api.current) ?? api.collection.items[0] ?? apiAll()[0];
+const kvText = (list: ApiKV[], sep: string) => list.map((x) => `${x.enabled === false ? '# ' : ''}${x.key}${sep}${x.value}`).join('\n');
+const kvParse = (text: string, sep: string): ApiKV[] => text.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const off = l.startsWith('#'); const body = off ? l.replace(/^#\s*/, '') : l; const i = body.indexOf(sep); return { key: (i < 0 ? body : body.slice(0, i)).trim(), value: i < 0 ? '' : body.slice(i + sep.length).trim(), enabled: !off }; });
 const b64 = { mode: 'text' as 'text' | 'file' | 'data', dir: 'encode' as 'encode' | 'decode', variant: 'standard', pad: true, strict: true, encoding: 'utf-8', input: '', note: '', job: null as null | { name: string; done: number; total: number; paused: boolean; cancelled: boolean }, result: null as null | { url: string; name: string; info: string; verified: string; preview: string } };
 function b64Output(): { text: string; error: string } {
   if (!B64 || !b64.input) return { text: '', error: '' };
@@ -2118,7 +2149,8 @@ async function b64File(file: File): Promise<void> {
   b64.job = null; b64.note = ''; playCue('ok'); render();
 }
 function renderTools(): HTMLElement {
-  const pick = segmented(t('tab.tools'), toolPage, [['base64', t('b64.title')], ['draw', t('draw.title')]], (v) => { toolPage = v as typeof toolPage; render(); }, 'tool-page');
+  const pick = segmented(t('tab.tools'), toolPage, [['base64', t('b64.title')], ['draw', t('draw.title')], ['api', t('api.title')]], (v) => { toolPage = v as typeof toolPage; render(); }, 'tool-page');
+  if (toolPage === 'api') return renderApi(pick);
   if (toolPage === 'draw') {
     const board = h('div', { id: 'draw-board' });
     const D = (window as unknown as { MaterialDraw?: { mount(el: HTMLElement, o: { storageKey: string; say: (x: string) => string; background: () => string }): unknown } }).MaterialDraw;
@@ -2126,6 +2158,83 @@ function renderTools(): HTMLElement {
     return h('section', { class: 'page page--wide', 'aria-labelledby': 'tools-title' }, h('h1', { id: 'tools-title' }, t('draw.title')), h('p', { class: 'lead' }, t('draw.lead')), pick, board);
   }
   return renderBase64(pick);
+}
+function renderApi(pick: HTMLElement): HTMLElement {
+  const req = apiCur();
+  const upd = (fn: (r: ApiReq) => void, rerender = false) => { fn(req); apiSave(); if (rerender) render(); };
+  const send = async () => {
+    apiBusy = true; apiNote = ''; render();
+    try { apiResult = await host.apiSend(req, { environment: api.envs[api.env]?.vars, collection: api.collection.variables, global: api.globals }); playCue(apiResult.ok ? 'ok' : 'invalid'); }
+    catch (e) { apiResult = { ok: false, error: String(e), missing: [] }; }
+    apiBusy = false; render();
+  };
+  const importFile = async (f: File) => {
+    try {
+      const pm = JSON.parse(await f.text());
+      if (!pm || !Array.isArray(pm.item)) throw new Error('not a Postman collection');
+      const toKV = (l: Array<{ key?: string; value?: unknown; disabled?: boolean }> = []) => l.map((x) => ({ key: String(x.key ?? ''), value: String(x.value ?? ''), enabled: !x.disabled }));
+      const reqOf = (it: { name?: string; request?: { method?: string; url?: string | { raw?: string }; header?: Array<{ key?: string; value?: unknown; disabled?: boolean }>; body?: { mode?: string; raw?: string } } }): ApiReq => ({ ...apiBlank(), name: String(it.name ?? 'Request'), method: String(it.request?.method ?? 'GET').toUpperCase(), url: typeof it.request?.url === 'string' ? it.request.url : it.request?.url?.raw ?? '', headers: toKV(it.request?.header), body: it.request?.body?.mode === 'raw' ? { mode: 'raw', raw: String(it.request.body.raw ?? ''), language: 'json' } : { mode: 'none' } });
+      type It = { name?: string; item?: It[] } & Parameters<typeof reqOf>[0];
+      const folders: ApiStore['collection']['folders'] = []; const items: ApiReq[] = [];
+      const walk = (list: It[], path: string[]) => { for (const it of list) { if (Array.isArray(it.item)) { folders.push({ id: apiBlank().id, name: [...path, String(it.name ?? 'Folder')].join(' / '), items: it.item.filter((x) => !Array.isArray(x.item)).map(reqOf) }); walk(it.item.filter((x) => Array.isArray(x.item)), [...path, String(it.name ?? 'Folder')]); } else if (!path.length) items.push(reqOf(it)); } };
+      walk(pm.item, []);
+      api.collection = { name: String(pm.info?.name ?? 'Imported'), variables: toKV(pm.variable), folders, items: items.length ? items : [apiBlank()] };
+      api.current = apiAll()[0].id; apiSave(); apiNote = ''; playCue('tada');
+    } catch (e) { apiNote = t('api.bad', { why: (e as Error).message }); playCue('invalid'); }
+    render();
+  };
+  const exportFile = () => {
+    const out = { info: { name: api.collection.name, schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' }, variable: api.collection.variables, item: [...api.collection.folders.map((f) => ({ name: f.name, item: f.items.map(pmItem) })), ...api.collection.items.map(pmItem)] };
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' })); a.download = `${api.collection.name.replace(/[^A-Za-z0-9 _-]/g, '') || 'collection'}.postman_collection.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  };
+  const res = apiResult;
+  const tree = h('nav', { class: 'api__tree', 'aria-label': api.collection.name },
+    h('div', { class: 'api__tree-head' }, h('strong', {}, api.collection.name), h('button', { type: 'button', class: 'text-btn', onclick: () => { const r = apiBlank(); api.collection.items.push(r); api.current = r.id; apiSave(); render(); } }, `+ ${t('api.new')}`)),
+    ...[{ id: '', name: '', items: api.collection.items }, ...api.collection.folders].map((f) => h('div', { class: 'api__folder' },
+      f.name ? h('div', { class: 'api__folder-name' }, f.name) : null,
+      ...f.items.map((r) => h('button', { type: 'button', class: `api__item${r.id === req.id ? ' api__item--on' : ''}`, 'aria-current': r.id === req.id ? 'true' : 'false', onclick: () => { api.current = r.id; apiResult = null; apiSave(); render(); } }, h('span', { class: `api__m api__m--${r.method.toLowerCase()}` }, r.method), r.name)))));
+  const methodSel = h('select', { 'aria-label': 'Method', class: 'api__method', onchange: (e: Event) => upd((r) => { r.method = (e.target as HTMLSelectElement).value; }, true) }, ...['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => h('option', { value: m, selected: req.method === m }, m)));
+  const area = (id: string, label: string, value: string, set: (v: string) => void) => h('label', { for: id, class: 'api__area' }, label, h('textarea', { id, rows: 4, spellcheck: 'false', value, onchange: (e: Event) => { set((e.target as HTMLTextAreaElement).value); apiSave(); } }));
+  const a = req.auth;
+  return h('section', { class: 'page page--wide', 'aria-labelledby': 'tools-title' },
+    h('h1', { id: 'tools-title' }, t('api.title')), h('p', { class: 'lead' }, t('api.lead')), pick,
+    h('div', { class: 'row' },
+      h('label', { class: 'tonal-btn', for: 'api-import' }, t('api.import')),
+      h('input', { type: 'file', id: 'api-import', accept: '.json,application/json', class: 'visually-hidden', onchange: (e: Event) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) void importFile(f); } }),
+      h('button', { type: 'button', class: 'text-btn', onclick: exportFile }, t('api.export')),
+      h('label', { for: 'api-env' }, t('api.env'), h('select', { id: 'api-env', onchange: (e: Event) => { api.env = Number((e.target as HTMLSelectElement).value); apiSave(); render(); } }, ...api.envs.map((en, i) => h('option', { value: String(i), selected: i === api.env }, en.name))))),
+    apiNote ? h('p', { class: 'note note--bad', role: 'alert' }, apiNote) : null,
+    h('div', { class: 'api' }, tree,
+      h('div', { class: 'api__main' },
+        h('input', { type: 'text', class: 'api__name', 'aria-label': 'Name', value: req.name, onchange: (e: Event) => upd((r) => { r.name = (e.target as HTMLInputElement).value; }, true) }),
+        h('div', { class: 'api__bar' }, methodSel,
+          h('input', { type: 'text', id: 'api-url', class: 'api__url', 'aria-label': 'URL', spellcheck: 'false', value: req.url, placeholder: '{{host}}/api/v4/version', onchange: (e: Event) => upd((r) => { r.url = (e.target as HTMLInputElement).value; }), onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') { upd((r) => { r.url = (e.target as HTMLInputElement).value; }); void send(); } } }),
+          h('button', { type: 'button', class: 'filled-btn', id: 'api-send', disabled: apiBusy, onclick: () => void send() }, apiBusy ? '…' : t('api.send'))),
+        h('div', { class: 'api__grid' },
+          area('api-query', t('api.query'), kvText(req.query, '='), (v) => { req.query = kvParse(v, '='); }),
+          area('api-headers', t('api.headers'), kvText(req.headers, ': '), (v) => { req.headers = kvParse(v, ':'); }),
+          h('div', { class: 'api__area' }, t('api.auth'),
+            segmented(t('api.auth'), a.type, [['none', 'None'], ['bearer', 'Bearer'], ['basic', 'Basic'], ['apikey', 'API key']], (v) => upd((r) => { r.auth = v === 'bearer' ? { type: 'bearer', token: '' } : v === 'basic' ? { type: 'basic', username: '', password: '' } : v === 'apikey' ? { type: 'apikey', key: 'X-API-Key', value: '', in: 'header' } : { type: 'none' }; }, true), 'api-auth'),
+            a.type === 'bearer' ? h('input', { type: 'password', 'aria-label': 'Token', placeholder: '{{token}}', value: a.token, onchange: (e: Event) => upd(() => { a.token = (e.target as HTMLInputElement).value; }) }) : null,
+            a.type === 'basic' ? h('div', { class: 'row' }, h('input', { type: 'text', 'aria-label': 'Username', placeholder: 'Username', value: a.username, onchange: (e: Event) => upd(() => { a.username = (e.target as HTMLInputElement).value; }) }), h('input', { type: 'password', 'aria-label': 'Password', placeholder: 'Password', value: a.password, onchange: (e: Event) => upd(() => { a.password = (e.target as HTMLInputElement).value; }) })) : null,
+            a.type === 'apikey' ? h('div', { class: 'row' }, h('input', { type: 'text', 'aria-label': 'Key', value: a.key, onchange: (e: Event) => upd(() => { a.key = (e.target as HTMLInputElement).value; }) }), h('input', { type: 'password', 'aria-label': 'Value', value: a.value, onchange: (e: Event) => upd(() => { a.value = (e.target as HTMLInputElement).value; }) })) : null),
+          h('div', { class: 'api__area' }, t('api.body'),
+            segmented(t('api.body'), req.body.mode === 'raw' ? `raw-${req.body.language}` : req.body.mode, [['none', 'None'], ['raw-json', 'JSON'], ['raw-text', 'Text'], ['raw-xml', 'XML']], (v) => upd((r) => { const raw = r.body.mode === 'raw' ? r.body.raw : ''; r.body = v === 'none' ? { mode: 'none' } : { mode: 'raw', raw, language: v.slice(4) as 'json' | 'text' | 'xml' }; }, true), 'api-body-mode'),
+            req.body.mode === 'raw' ? h('textarea', { rows: 5, spellcheck: 'false', 'aria-label': t('api.body'), value: req.body.raw, onchange: (e: Event) => upd((r) => { if (r.body.mode === 'raw') r.body.raw = (e.target as HTMLTextAreaElement).value; }) }) : null),
+          area('api-envvars', `${t('api.env')}: ${api.envs[api.env]?.name ?? ''} · ${t('api.vars')}`, kvText(api.envs[api.env]?.vars ?? [], '='), (v) => { if (api.envs[api.env]) api.envs[api.env].vars = kvParse(v, '='); }),
+          area('api-colvars', `${api.collection.name} · ${t('api.vars')}`, kvText(api.collection.variables, '='), (v) => { api.collection.variables = kvParse(v, '='); })),
+        res ? h('div', { class: `api__res${res.ok ? '' : ' api__res--bad'}`, role: 'status', 'aria-live': 'polite' },
+          res.ok ? h('div', { class: 'api__res-head' }, h('span', { class: `api__code api__code--${Math.floor(res.status / 100)}xx` }, `${res.status} ${res.statusText}`), h('span', {}, `${res.ms} ms`), h('span', {}, `${(res.size / 1024).toFixed(1)} KB${res.truncated ? ' (first 5 MB)' : ''}`)) : h('p', {}, t('api.bad', { why: res.error })),
+          res.missing.length ? h('p', { class: 'note' }, t('api.missing', { names: res.missing.join(', ') })) : null,
+          res.ok ? h('details', {}, h('summary', {}, `Headers (${res.headers.length})`), h('pre', {}, res.headers.map(([k, v]) => `${k}: ${v}`).join('\n'))) : null,
+          res.ok ? h('pre', { class: 'api__body', tabindex: '0' }, prettyBody(res.body)) : null) : null)));
+}
+function prettyBody(text: string): string { try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; } }
+function pmItem(r: ApiReq) {
+  const kvOut = (l: ApiKV[]) => l.map((x) => ({ key: x.key, value: x.value, ...(x.enabled === false ? { disabled: true } : {}) }));
+  const a = r.auth;
+  const auth = a.type === 'bearer' ? { type: 'bearer', bearer: [{ key: 'token', value: a.token }] } : a.type === 'basic' ? { type: 'basic', basic: [{ key: 'username', value: a.username }, { key: 'password', value: a.password }] } : a.type === 'apikey' ? { type: 'apikey', apikey: [{ key: 'key', value: a.key }, { key: 'value', value: a.value }, { key: 'in', value: a.in }] } : { type: 'noauth' };
+  return { name: r.name, request: { method: r.method, header: kvOut(r.headers), url: { raw: r.url, query: kvOut(r.query) }, auth, ...(r.body.mode === 'raw' ? { body: { mode: 'raw', raw: r.body.raw, options: { raw: { language: r.body.language } } } } : {}) } };
 }
 function renderBase64(pick: HTMLElement): HTMLElement {
   const seg = (label: string, value: string, opts: Array<[string, string]>, set: (v: string) => void, id: string) => segmented(label, value, opts, (v) => { set(v); render(); }, id);

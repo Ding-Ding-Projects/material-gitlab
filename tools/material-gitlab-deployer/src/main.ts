@@ -15,6 +15,7 @@ import { isNewer, parseReleases, versionOf } from './core/releases';
 import { validateVocabulary } from './core/vocabulary';
 import { LAUNCHER_DIR_NAME, addToPath, launcherScript, removeFromPath } from './core/pathLauncher';
 import { addRecord, batchPath, makeBatch, nextAttempt, sendBlockers, type ProblemRecord, type RepoCheck } from './core/problemLog';
+import { prepare, type ApiRequest, type Scopes } from './core/apiRunner';
 import { RUNS_API, classifyActionsError, jobsApi, pickBuilding, summarize, type Building } from './core/building';
 
 const RELEASES_API = 'https://api.github.com/repos/Ding-Ding-Projects/material-gitlab/releases?per_page=30';
@@ -362,6 +363,25 @@ function registerIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('problems:send', async () => sendProblems(true));
   ipcMain.handle('problems:clear', () => { const log = readProblems(); log.records = []; writeProblems(log); return problemState(); });
   setInterval(() => { void sendProblems(false); }, 10 * 60 * 1000).unref?.();
+
+  // ---- API runner: the request is checked and sent here, never from the page itself ----------
+  ipcMain.handle('api:send', async (_event, req: unknown, scopes: unknown) => {
+    const prepared = prepare(req as ApiRequest, (scopes ?? {}) as Scopes);
+    if (!prepared.ok) return prepared;
+    const started = Date.now();
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 30000);
+    try {
+      const res = await fetch(prepared.url, { method: prepared.method, headers: prepared.headers, body: prepared.body, signal: abort.signal, redirect: 'follow' });
+      const buf = Buffer.from(await res.arrayBuffer());
+      const limit = 5 * 1024 * 1024;
+      const headers: Array<[string, string]> = [];
+      res.headers.forEach((v, k) => headers.push([k, v]));
+      return { ok: true, status: res.status, statusText: res.statusText, ms: Date.now() - started, size: buf.length, truncated: buf.length > limit, headers, body: buf.subarray(0, limit).toString('utf8'), url: prepared.url, missing: prepared.missing };
+    } catch (e) {
+      return { ok: false, error: abort.signal.aborted ? 'timeout' : String((e as Error).message || e).slice(0, 200), missing: prepared.missing };
+    } finally { clearTimeout(timer); }
+  });
 
   ipcMain.handle('settings:read', async () => {
     if (!existsSync(envPath())) return { exists: false };
