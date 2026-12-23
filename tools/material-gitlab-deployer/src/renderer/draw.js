@@ -15,6 +15,28 @@
     { id: 'fountain', label: 'Fountain pen', key: '7', base: 5, angle: true, opacity: 1 },
   ];
   const ERASER = { id: 'eraser', label: 'Eraser', key: 'e' };
+  // Presets for an empty board. "Defaults" is exactly the fresh-board state below, so a preset and
+  // a reset can never disagree; every other preset changes only the paper, pen and colour it names.
+  const DEFAULTS = { paper: 'plain', pen: 'pen', colour: '#ff7a59', size: 1 };
+  const PRESETS = [
+    { id: 'defaults', label: 'Start from defaults', sets: { ...DEFAULTS } },
+    { id: 'squared', label: 'Squared paper', sets: { paper: 'squared', pen: 'fineliner', colour: '#1d1b20', size: 1 } },
+    { id: 'lined', label: 'Lined paper', sets: { paper: 'lined', pen: 'fountain', colour: '#1d1b20', size: 1 } },
+    { id: 'dots', label: 'Dot grid', sets: { paper: 'dots', pen: 'pen', colour: '#8ab4f8', size: 1 } },
+    { id: 'sketch', label: 'Sketch', sets: { paper: 'plain', pen: 'pencil', colour: '#1d1b20', size: 1.5 } },
+  ];
+  function paperSvg(paper, w, h) {
+    if (paper === 'squared') return `<defs><pattern id="pp" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#c9d6ea" stroke-width="1"/></pattern></defs><rect width="${w}" height="${h}" fill="url(#pp)"/>`;
+    if (paper === 'lined') return `<defs><pattern id="pp" width="${w}" height="32" patternUnits="userSpaceOnUse"><path d="M0 31.5H${w}" stroke="#c9d6ea" stroke-width="1"/></pattern></defs><rect width="${w}" height="${h}" fill="url(#pp)"/>`;
+    if (paper === 'dots') return `<defs><pattern id="pp" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="12" cy="12" r="1.4" fill="#b9c4d6"/></pattern></defs><rect width="${w}" height="${h}" fill="url(#pp)"/>`;
+    return '';
+  }
+  /** What applying a preset to a state gives: a new state, never a change in place. */
+  function applyPreset(st, id) {
+    const p = PRESETS.find((x) => x.id === id);
+    if (!p) return st;
+    return { ...st, ...p.sets };
+  }
   const COLOURS = ['#1d1b20', '#ff7a59', '#e0c38c', '#6bd8a2', '#8ab4f8', '#d0bcff', '#ffb4ab', '#ffffff'];
 
   /** Width of a segment for a pen, from its speed (px per ms) and direction (radians). */
@@ -65,7 +87,7 @@
   function mount(host, opts) {
     const key = opts.storageKey;
     const say = opts.say || ((x) => x);
-    let st = { strokes: [], undo: [], redo: [], pen: 'pen', colour: COLOURS[1], size: 1, mode: 'pens' };
+    let st = { strokes: [], undo: [], redo: [], ...DEFAULTS, mode: 'pens' };
     try { st = Object.assign(st, JSON.parse(localStorage.getItem(key) || '{}')); } catch { /* fresh board */ }
     const persist = () => { try { localStorage.setItem(key, JSON.stringify({ ...st, undo: st.undo.slice(-50), redo: st.redo.slice(-50) })); } catch { /* storage full */ } };
     const commit = (next) => { st.undo.push(st.strokes); st.redo = []; st.strokes = next; persist(); draw(); };
@@ -81,7 +103,7 @@
     function draw() {
       const r = surface.getBoundingClientRect();
       surface.setAttribute('viewBox', `0 0 ${Math.max(1, r.width)} ${Math.max(1, r.height)}`);
-      surface.innerHTML = st.strokes.map((x) => strokeSvg(x, false)).join('') + (live ? strokeSvg(live, false) : '');
+      surface.innerHTML = paperSvg(st.paper, Math.max(1, r.width), Math.max(1, r.height)) + st.strokes.map((x) => strokeSvg(x, false)).join('') + (live ? strokeSvg(live, false) : '');
     }
     function button(label, onClick, extra) {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'draw__btn'; b.textContent = label;
@@ -93,6 +115,11 @@
       bar.replaceChildren();
       if (st.mode === 'disc') { const t = tools.find((x) => x.id === st.pen); bar.append(button(say(t.label), () => { st.mode = 'pens'; persist(); renderBar(); }, { class: 'draw__btn draw__disc', title: say('Show the toolbar'), 'aria-label': say('Show the toolbar') })); return; }
       if (st.mode === 'colour') { for (const c of COLOURS) bar.append(button('', () => { st.colour = c; st.mode = 'pens'; persist(); renderBar(); }, { class: 'draw__swatch', title: c, 'aria-label': c, 'data-c': c })); bar.querySelectorAll('[data-c]').forEach((el) => { el.style.background = el.dataset.c; }); return; }
+      if (st.mode === 'presets') {
+        for (const p of PRESETS) bar.append(button(say(p.label), () => { st.mode = 'pens'; preset(p.id); }, { title: `${say(p.label)}: ${say(Object.entries(p.sets).map(([k, v]) => `${k} ${v}`).join(', '))}` }));
+        bar.append(button(say('Done'), () => { st.mode = 'pens'; renderBar(); }));
+        return;
+      }
       if (st.mode === 'size') {
         const r = document.createElement('input'); r.type = 'range'; r.min = '0.5'; r.max = '3'; r.step = '0.25'; r.value = String(st.size); r.setAttribute('aria-label', say('Pen size'));
         r.addEventListener('input', () => { st.size = Number(r.value); persist(); });
@@ -105,6 +132,7 @@
       }
       const sw = button('', () => { st.mode = 'colour'; renderBar(); }, { class: 'draw__swatch', title: say('Colour'), 'aria-label': say('Colour') }); sw.style.background = st.colour; bar.append(sw);
       bar.append(button(say('Size'), () => { st.mode = 'size'; renderBar(); }, { title: say('Size') }));
+      bar.append(button(say('Presets'), () => { st.mode = 'presets'; renderBar(); }, { title: say('Start from a preset (undoable)') }));
       bar.append(button(say('Undo'), undo, { title: `${say('Undo')} (Ctrl+Z)`, 'aria-keyshortcuts': 'Control+Z' }));
       bar.append(button(say('Redo'), redo, { title: `${say('Redo')} (Ctrl+Shift+Z)`, 'aria-keyshortcuts': 'Control+Shift+Z' }));
       bar.append(button(clearArmed ? say('Press again to clear') : say('Clear'), clear, { class: `draw__btn${clearArmed ? ' draw__btn--danger' : ''}` }));
@@ -112,8 +140,11 @@
       for (const s of [1, 2, 3]) bar.append(button(`PNG ${s}x`, () => exportPng(s), { title: say(`Save as PNG at ${s}x`) }));
       bar.append(button('–', () => { st.mode = 'disc'; persist(); renderBar(); }, { title: say('Minimise the toolbar'), 'aria-label': say('Minimise the toolbar') }));
     }
-    function undo() { if (!st.undo.length) return; st.redo.push(st.strokes); st.strokes = st.undo.pop(); persist(); draw(); }
-    function redo() { if (!st.redo.length) return; st.undo.push(st.strokes); st.strokes = st.redo.pop(); persist(); draw(); }
+    const snap = () => ({ strokes: st.strokes, paper: st.paper, pen: st.pen, colour: st.colour, size: st.size });
+    const restore = (e) => { if (Array.isArray(e)) st.strokes = e; else Object.assign(st, e); };
+    function undo() { if (!st.undo.length) return; const e = st.undo.pop(); st.redo.push(Array.isArray(e) ? st.strokes : snap()); restore(e); persist(); renderBar(); draw(); }
+    function redo() { if (!st.redo.length) return; const e = st.redo.pop(); st.undo.push(Array.isArray(e) ? st.strokes : snap()); restore(e); persist(); renderBar(); draw(); }
+    function preset(id) { st.undo.push(snap()); st.redo = []; Object.assign(st, applyPreset(st, id)); persist(); renderBar(); draw(); }
     function clear() {
       if (!st.strokes.length) return;
       // Two presses within 3 seconds, so saved strokes are never lost by one stray click.
@@ -159,5 +190,5 @@
     return { undo, redo, state: () => st };
   }
 
-  root.MaterialDraw = { mount, PENS, segmentWidth, lockPoint, eraseAt, toSvg };
+  root.MaterialDraw = { mount, PENS, PRESETS, DEFAULTS, applyPreset, segmentWidth, lockPoint, eraseAt, toSvg };
 })(typeof window !== 'undefined' ? window : globalThis);

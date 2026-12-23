@@ -200,6 +200,13 @@ test('drawing board: pen widths, Shift lock, partial erase and SVG export', asyn
   const svg = D.toSvg(cut, 100, 50, '#fff');
   assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="100" height="50"/);
   assert.equal((svg.match(/<line /g) || []).length, 2);
+  // Presets for a blank board: "defaults" equals a fresh board, and a preset leaves strokes alone.
+  const fresh = { strokes: [stroke], ...D.DEFAULTS };
+  assert.deepEqual(JSON.parse(JSON.stringify(D.applyPreset({ ...fresh, paper: 'dots', pen: 'brush' }, 'defaults'))), JSON.parse(JSON.stringify(fresh)));
+  assert.equal(D.applyPreset(fresh, 'squared').paper, 'squared');
+  assert.equal(D.applyPreset(fresh, 'squared').strokes, fresh.strokes);
+  assert.equal(D.applyPreset(fresh, 'nope'), fresh);
+  assert.ok(D.PRESETS.every((p) => p.label && p.sets && p.sets.paper));
 });
 
 test('private problem log: redaction, grouping, stable batch ids, hourly limit and safety checks', () => {
