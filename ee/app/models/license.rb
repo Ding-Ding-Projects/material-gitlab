@@ -88,8 +88,10 @@ class License < ApplicationRecord
     end
 
     def feature_available?(feature)
-      # Every feature is enabled on this instance regardless of plan or usage ping setting.
-      true
+      # Include features available per plan + usage ping features if Usage Pings is enabled
+      # as instance setting.
+      !!current&.feature_available?(feature) ||
+        GitlabSubscriptions::Features.usage_ping_feature?(feature)
     end
 
     def load_license
@@ -222,10 +224,8 @@ class License < ApplicationRecord
     !!license&.operational_metrics?
   end
 
-  # Disable all trial restrictions: this instance is never treated as a trial,
-  # so trial gating, trial-expiry notices and trial-only limits never apply.
   def trial?
-    false
+    restricted_attr(:trial)
   end
 
   def trial_expired?
@@ -311,10 +311,8 @@ class License < ApplicationRecord
     restricted_attr(:reconciliation_completed)
   end
 
-  # Enable every single feature regardless of the purchased plan.
-  # Personal use of all of these features is free.
   def features
-    @features ||= GitlabSubscriptions::Features::ALL_FEATURES.to_set
+    @features ||= GitlabSubscriptions::Features.features(plan: plan, add_ons: add_ons)
   end
 
   def feature_available?(feature)
@@ -332,7 +330,7 @@ class License < ApplicationRecord
   end
 
   def plan
-    ULTIMATE_PLAN
+    restricted_attr(:plan).presence || STARTER_PLAN
   end
 
   def edition
