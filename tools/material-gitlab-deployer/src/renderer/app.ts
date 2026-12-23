@@ -337,6 +337,16 @@ const S: Record<string, Entry> = {
   'setup.appliance': ['On its own machine, as an appliance', 'Its own machine, as an appliance', '獨立機器，用一體機映像', '自己一部機，一體機'],
   'setup.appliance.body': ['A bootable disk image with GitLab built in, for a spare PC, a USB stick or a virtual machine.', 'Bootable image with GitLab inside, for a spare PC, USB stick or VM.', '內置 GitLab 嘅開機映像，用喺後備電腦、USB 手指或者虛擬機。', '有齊 GitLab 嘅開機映像，USB 或者虛擬機都得。'],
   'setup.appliance.steps': ['Download material-gitlab-appliance.qcow2 for a virtual machine, or material-gitlab-appliance.img.zst for a USB stick. Check it against APPLIANCE-SHA256SUMS.txt, then boot it; the console shows the address to open.', 'Grab the .qcow2 for a VM or the .img.zst for USB, check the SHA-256, boot it, and open the address on its screen.', '虛擬機下載 material-gitlab-appliance.qcow2，USB 下載 material-gitlab-appliance.img.zst。用 APPLIANCE-SHA256SUMS.txt 核對，然後開機，畫面會顯示網址。', '虛擬機要 .qcow2，USB 要 .img.zst，核對 SHA-256，開機，跟住畫面個網址去。'],
+  'setup.kind': ['Where will it run?', 'Where will it run?', '喺邊度運行？', '擺喺邊？'],
+  'setup.kind.usb': ['USB stick or spare PC (.img.zst)', 'USB stick (.img.zst)', 'USB 手指或者後備電腦（.img.zst）', 'USB（.img.zst）'],
+  'setup.kind.vm': ['Virtual machine (.qcow2)', 'VM (.qcow2)', '虛擬機（.qcow2）', '虛擬機（.qcow2）'],
+  'setup.flow.download': ['Download both image parts from the appliance release', 'Download the 2 parts', '喺一體機版本下載兩個映像部分', '落載兩個部分'],
+  'setup.flow.join': ['Join the parts into one file', 'Join the parts', '將部分合併成一個檔案', '合併'],
+  'setup.flow.check': ['Check the SHA-256 against APPLIANCE-SHA256SUMS.txt', 'Check the SHA-256', '用 APPLIANCE-SHA256SUMS.txt 核對 SHA-256', '核對 SHA-256'],
+  'setup.flow.usb': ['Write it to the USB stick (this wipes the stick)', 'Write it to the stick (wipes it)', '寫入 USB 手指（會清除手指內容）', '寫入 USB（會清晒）'],
+  'setup.flow.vm': ['Make a virtual machine with it as the disk (Hyper-V or QEMU)', 'Use it as a VM disk', '用佢做虛擬機嘅磁碟（Hyper-V 或 QEMU）', '用嚟做虛擬機磁碟'],
+  'setup.flow.boot': ['Boot it and open the address shown on its screen', 'Boot it and open the address on screen', '開機，然後打開畫面顯示嘅網址', '開機，跟畫面網址去'],
+  'setup.flow.copy': ['Copy', 'Copy', '複製', '抄'],
   'setup.appliance.get': ['Get the appliance image', 'Get the appliance image', '下載一體機映像', '攞一體機映像'],
   'setup.appliance.back': ['Use Docker on this PC instead', 'Actually, Docker on this PC', '改用呢部電腦嘅 Docker', '都係用 Docker 啦'],
   'setup.s1.body': [
@@ -1260,6 +1270,11 @@ function renderProgress(action: Action): HTMLElement {
 }
 
 // ---- Setup wizard --------------------------------------------------------------------------
+let applianceKind: 'usb' | 'vm' = (() => { try { return localStorage.getItem('material-gitlab.setup.applianceKind') === 'vm' ? 'vm' : 'usb'; } catch { return 'usb'; } })();
+function applianceJoin(): string {
+  const file = applianceKind === 'usb' ? 'material-gitlab-appliance.img.zst' : 'material-gitlab-appliance.qcow2';
+  return `copy /b ${file}.part-00 + ${file}.part-01 ${file}`;
+}
 const APPLIANCE_RELEASES = 'https://github.com/Ding-Ding-Projects/material-gitlab/releases?q=appliance&expanded=true';
 
 function renderSetup(): HTMLElement {
@@ -1284,6 +1299,14 @@ function renderSetup(): HTMLElement {
     appliance
       ? h('div', { class: 'field', id: 'appliance-guide' },
         h('p', {}, t('setup.appliance.steps')),
+        h('h3', {}, t('setup.kind')),
+        h('div', { class: 'pills', role: 'radiogroup', 'aria-label': t('setup.kind') },
+          ...(['usb', 'vm'] as const).map((kind) => h('button', { type: 'button', role: 'radio', class: `pill${applianceKind === kind ? ' pill--on' : ''}`, 'aria-checked': String(applianceKind === kind), id: `setup-kind-${kind}`, onclick: () => { applianceKind = kind; try { localStorage.setItem('material-gitlab.setup.applianceKind', kind); } catch { /* storage blocked */ } render(); } }, t(`setup.kind.${kind}`)))),
+        h('ol', { class: 'appliance-flow', 'aria-label': t('setup.s1') },
+          ...['setup.flow.download', 'setup.flow.join', 'setup.flow.check', applianceKind === 'usb' ? 'setup.flow.usb' : 'setup.flow.vm', 'setup.flow.boot'].map((key, i) => h('li', { style: `--i:${i}` }, h('span', { class: 'appliance-flow__n', 'aria-hidden': 'true' }, String(i + 1)), h('span', {}, t(key))))),
+        h('div', { class: 'cmd-row' },
+          h('code', { id: 'appliance-join' }, applianceJoin()),
+          h('button', { type: 'button', class: 'text-btn', onclick: () => { void navigator.clipboard?.writeText(applianceJoin()); playCue('ok'); } }, t('setup.flow.copy'))),
         h('p', { class: 'owner-note', id: 'appliance-owner' }, t('setup.owner')),
         h('div', { class: 'actions' },
           h('button', { type: 'button', class: 'filled-btn', onclick: () => host.openExternal(APPLIANCE_RELEASES) }, t('setup.appliance.get')),

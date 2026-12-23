@@ -544,3 +544,9 @@ label > select { margin-left: 12px; }
 .chip--ok { background: var(--tertiary-container, #1f5130); color: var(--on-tertiary-container, #b6f2c4); }
 .plog-preview { margin: 8px 0; padding: 8px 16px; border-radius: 16px; background: var(--surface-high, #322825); }
 .plog-preview ul { margin: 8px 0 0; padding-left: 20px; font-family: ui-monospace, monospace; font-size: .85rem; }
+.appliance-flow { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
+.appliance-flow li { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 14px; border-radius: 16px; background: var(--surface-high, #322825); animation: rise .45s cubic-bezier(.05,.7,.1,1) both; animation-delay: calc(var(--i) * 70ms); }
+.appliance-flow__n { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 10px; background: var(--secondary-container); font-weight: 700; }
+.cmd-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cmd-row code { padding: 8px 12px; border-radius: 12px; background: var(--surface-high, #322825); font-family: ui-monospace, monospace; font-size: .85rem; overflow-wrap: anywhere; }
+:root[data-motion="reduce"] .appliance-flow li { animation: none; }
