@@ -14,6 +14,7 @@ import { readSettings, validateSettings, writeSettings } from './core/envFile';
 import { isNewer, parseReleases, versionOf } from './core/releases';
 import { validateVocabulary } from './core/vocabulary';
 import { LAUNCHER_DIR_NAME, addToPath, launcherScript, removeFromPath } from './core/pathLauncher';
+import { addRecord, batchPath, makeBatch, nextAttempt, sendBlockers, type ProblemRecord, type RepoCheck } from './core/problemLog';
 import { RUNS_API, classifyActionsError, jobsApi, pickBuilding, summarize, type Building } from './core/building';
 
 const RELEASES_API = 'https://api.github.com/repos/Ding-Ding-Projects/material-gitlab/releases?per_page=30';
@@ -304,6 +305,7 @@ function registerIpc(getWindow: () => BrowserWindow | null): void {
     if (process.platform !== 'win32') return { ok: false, error: 'platform' };
     if (running) return { ok: false, error: 'busy' };
     const result = await runHost(window, action, consent === true);
+    if (result.code !== 0) recordProblem('host-action', `${action}:${result.code}`);
     const health = action === 'health' ? parseHealth(result.output) : undefined;
     return { ok: result.code === 0, code: result.code, health };
   });
@@ -330,6 +332,36 @@ function registerIpc(getWindow: () => BrowserWindow | null): void {
     return r;
   });
   ipcMain.handle('vocab:clear', async () => { await rm(vocabPath(), { force: true }); return true; });
+
+  // ---- Private problem log: off until the person turns it on and names a private repository ----
+  ipcMain.handle('problems:state', async () => problemState());
+  ipcMain.handle('problems:set', async (_event, input: unknown) => {
+    const v = (input ?? {}) as { enabled?: unknown; owner?: unknown; name?: unknown };
+    const log = readProblems();
+    if (typeof v.owner === 'string' && typeof v.name === 'string') {
+      const owner = v.owner.trim(); const name = v.name.trim();
+      if (!/^[A-Za-z0-9-]{1,39}$/.test(owner) || !/^[A-Za-z0-9._-]{1,100}$/.test(name)) return { ok: false, error: 'bad-name' };
+      const check = repoCheck(owner, name);
+      if (!check) return { ok: false, error: 'gh-unavailable' };
+      if (!check.private) return { ok: false, error: 'repo-public' };
+      if (!check.push) return { ok: false, error: 'no-write-access' };
+      log.repo = { login: check.login, id: check.id, owner: check.owner, name: check.name };
+    }
+    if (typeof v.enabled === 'boolean') {
+      if (v.enabled && !log.repo) return { ok: false, error: 'no-repo' };
+      log.enabled = v.enabled;
+    }
+    writeProblems(log);
+    return { ok: true, state: problemState() };
+  });
+  ipcMain.handle('problems:signin', () => {
+    if (process.platform !== 'win32') return false;
+    spawn('cmd.exe', ['/c', 'start', '"GitHub CLI sign-in"', 'cmd.exe', '/k', 'gh auth login --web --git-protocol https'], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+    return true;
+  });
+  ipcMain.handle('problems:send', async () => sendProblems(true));
+  ipcMain.handle('problems:clear', () => { const log = readProblems(); log.records = []; writeProblems(log); return problemState(); });
+  setInterval(() => { void sendProblems(false); }, 10 * 60 * 1000).unref?.();
 
   ipcMain.handle('settings:read', async () => {
     if (!existsSync(envPath())) return { exists: false };
@@ -459,4 +491,63 @@ function start(): void {
     setInterval(() => void checkForUpdate(mainWindow), 6 * 60 * 60 * 1000);
   });
   app.on('window-all-closed', () => app.quit());
+}
+
+// ---- Private problem log storage and sending (pure parts live in core/problemLog) -------------
+type ProblemFile = { records: ProblemRecord[]; enabled: boolean; repo: null | { login: string; id: number; owner: string; name: string }; lastSentAt: number; failures: number; lastError: string };
+const problemsPath = () => join(app.getPath('userData'), 'problem-log.json');
+function readProblems(): ProblemFile {
+  const base: ProblemFile = { records: [], enabled: false, repo: null, lastSentAt: 0, failures: 0, lastError: '' };
+  try { return { ...base, ...JSON.parse(readFileSync(problemsPath(), 'utf8')) }; } catch { return base; }
+}
+function writeProblems(value: ProblemFile): void {
+  try { mkdirSync(app.getPath('userData'), { recursive: true }); writeFileSync(problemsPath(), JSON.stringify(value), 'utf8'); } catch { /* best effort */ }
+}
+function recordProblem(category: string, code: string): void {
+  const log = readProblems();
+  log.records = addRecord(log.records, { category, code, at: new Date().toISOString(), version: app.getVersion() });
+  writeProblems(log);
+}
+function problemState() {
+  const log = readProblems();
+  const preview = makeBatch(log.records, new Date());
+  return { enabled: log.enabled, repo: log.repo, count: log.records.length, preview, next: nextAttempt(log.lastSentAt, log.failures), lastSentAt: log.lastSentAt, lastError: log.lastError, ghReady: ghLogin() !== '' };
+}
+function gh(args: string[], input?: string): { ok: boolean; out: string } {
+  const r = spawnSync('gh', args, { encoding: 'utf8', input, windowsHide: true, timeout: 30000 });
+  return { ok: r.status === 0, out: (r.stdout || '').trim() };
+}
+function ghLogin(): string { const r = gh(['api', 'user', '--jq', '.login']); return r.ok ? r.out : ''; }
+function repoCheck(owner: string, name: string): RepoCheck | null {
+  const login = ghLogin();
+  if (!login) return null;
+  const r = gh(['api', `repos/${owner}/${name}`, '--jq', '[.id, .owner.login, .name, .private, .permissions.push] | @json']);
+  if (!r.ok) return null;
+  try { const [id, o, n, priv, push] = JSON.parse(JSON.parse(r.out)); return { login, owner: o, name: n, id, private: priv === true, push: push === true }; } catch { return null; }
+}
+let sending = false;
+async function sendProblems(now: boolean): Promise<{ ok: boolean; error?: string; state: ReturnType<typeof problemState> }> {
+  const log = readProblems();
+  const done = (ok: boolean, error?: string) => ({ ok, error, state: problemState() });
+  if (sending) return done(false, 'busy');
+  if (!log.enabled || !log.repo) return done(false, 'off');
+  if (!log.records.length) return done(true);
+  if (Date.now() < nextAttempt(log.lastSentAt, log.failures)) return done(false, now ? 'hourly-limit' : 'waiting');
+  sending = true;
+  try {
+    const check = repoCheck(log.repo.owner, log.repo.name);
+    const blockers = check ? sendBlockers(log.repo, check) : ['gh-unavailable'];
+    if (blockers.length) { log.lastError = blockers.join(','); log.enabled = false; writeProblems(log); return done(false, log.lastError); }
+    const batch = makeBatch(log.records, new Date())!;
+    const path = batchPath(batch);
+    const api = `repos/${log.repo.owner}/${log.repo.name}/contents/${path}`;
+    // The path comes from the batch's content, so a send that already landed is not written twice.
+    const exists = gh(['api', api, '--jq', '.sha']).ok;
+    const ok = exists || gh(['api', '-X', 'PUT', api, '-f', `message=Problem batch ${batch.id}`, '-f', `content=${Buffer.from(JSON.stringify(batch, null, 2)).toString('base64')}`]).ok;
+    const fresh = readProblems();
+    if (ok) { fresh.records = fresh.records.slice(log.records.length); fresh.lastSentAt = Date.now(); fresh.failures = 0; fresh.lastError = ''; }
+    else { fresh.failures += 1; fresh.lastError = 'send-failed'; }
+    writeProblems(fresh);
+    return done(ok, ok ? undefined : 'send-failed');
+  } finally { sending = false; }
 }

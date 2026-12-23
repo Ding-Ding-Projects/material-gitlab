@@ -1,6 +1,7 @@
 // Material GitLab Host window. Plain DOM, no framework, no network except the dim sum photo
 // from the public catalog (with a labelled placeholder when it cannot load).
 
+type ProblemState = { enabled: boolean; repo: null | { owner: string; name: string; login: string }; count: number; preview: null | { id: string; entries: Array<{ category: string; code: string; count: number; versions: string[] }> }; next: number; lastSentAt: number; lastError: string; ghReady: boolean };
 interface HostApi {
   info(): Promise<AppInfo>;
   run(action: Action, consent: boolean): Promise<RunResult>;
@@ -20,6 +21,11 @@ interface HostApi {
   applyVocabulary(text: string): Promise<VocabResult>;
   clearVocabulary(): Promise<boolean>;
   restartToUpdate(): Promise<boolean>;
+  problems(): Promise<ProblemState>;
+  setProblems(v: { enabled?: boolean; owner?: string; name?: string }): Promise<{ ok: boolean; error?: string; state?: ProblemState }>;
+  problemsSignIn(): Promise<boolean>;
+  sendProblems(): Promise<{ ok: boolean; error?: string; state: ProblemState }>;
+  clearProblems(): Promise<ProblemState>;
   windowControl(what: 'minimize' | 'maximize' | 'close'): void;
   onOutput(cb: (p: unknown) => void): () => void;
   onDone(cb: (p: unknown) => void): () => void;
@@ -167,6 +173,20 @@ const S: Record<string, Entry> = {
   'menu.open': ['Open', 'Open', '打開', '打開'],
   'menu.up': ['Move up', 'Move up', '向上移', '移上'],
   'menu.down': ['Move down', 'Move down', '向下移', '移落'],
+  'plog.title': ['Private problem log', 'Problem log', '私人問題記錄', '問題簿'],
+  'plog.info': ['Groups this app\'s own failures into short, redacted batches (no paths, names or text) and, only when you turn it on, pushes them at most once an hour to a private GitHub repository you own, through the GitHub CLI.', 'Redacted failures, sent hourly to your private repo only when on.', '將呢個程式自己嘅失敗整理成簡短、已遮蔽嘅批次（冇路徑、名同文字），只有你開咗先會經 GitHub CLI 每個鐘最多一次推去你自己嘅私人倉庫。', '遮咗嘅錯誤，開咗先每個鐘推去你私人倉。'],
+  'plog.count': ['{n} problems waiting', '{n} waiting', '{n} 個問題等緊', '{n} 個等緊'],
+  'plog.signin': ['Sign in to the GitHub CLI', 'Sign in to gh', '登入 GitHub CLI', '登入 gh'],
+  'plog.ready': ['GitHub CLI signed in', 'gh ready', 'GitHub CLI 已登入', 'gh 得咗'],
+  'plog.owner': ['Repository owner', 'Owner', '倉庫擁有者', '主人'],
+  'plog.repo': ['Private repository name', 'Repo', '私人倉庫名', '倉名'],
+  'plog.check': ['Check and save', 'Check', '檢查並儲存', '檢查'],
+  'plog.auto': ['Send automatically, at most once an hour', 'Auto send hourly', '自動傳送，每個鐘最多一次', '每個鐘自動送'],
+  'plog.send': ['Send now', 'Send', '而家傳送', '送'],
+  'plog.clear': ['Clear waiting problems', 'Clear', '清除等緊嘅問題', '清'],
+  'plog.sent': ['Last sent {when}', 'Sent {when}', '上次傳送：{when}', '{when} 送咗'],
+  'plog.err': ['Paused: {why}', 'Paused: {why}', '暫停：{why}', '停咗：{why}'],
+  'plog.preview': ['What would be sent', 'Preview', '會傳送嘅內容', '睇下'],
   'vocab.title': ['Personal vocabulary', 'Your own words', '個人詞彙', '自己啲字'],
   'vocab.info': ['A local JSON file that swaps this window\'s wording for your own words. You can also drop the file anywhere on the window. It never leaves this computer.', 'Drop or pick a JSON file to swap the wording. Stays on this PC.', '一個本機 JSON 檔，將呢個視窗嘅用字換成你自己嘅字。都可以將個檔拖到視窗任何位置。唔會離開呢部電腦。', '拖或者揀個 JSON 檔換字，淨係留喺本機。'],
   'vocab.none': ['No file loaded. Original wording is shown.', 'No file yet.', '未載入檔案，顯示原本用字。', '未有檔案。'],
@@ -1516,6 +1536,7 @@ function renderPreferences(): HTMLElement {
       h('label', { for: 'pref-sound-volume' }, t('pref.sound.volume', { v: prefs.sound.volume })),
       h('input', { type: 'range', id: 'pref-sound-volume', min: 0, max: 100, step: 10, value: prefs.sound.volume, 'aria-valuetext': `${prefs.sound.volume}%`, onchange: (e: Event) => { prefs.sound.volume = Number((e.target as HTMLInputElement).value); save('sound.volume'); render(); playCue('ok'); document.getElementById('pref-sound-volume')?.focus(); } })),
     renderVocabularyBlock(),
+    renderProblemLogBlock(),
     funny('funnyEn', 'pref.funnyEn'),
     funny('funnyYue', 'pref.funnyYue'),
     block(`${t('pref.name')} ${t('pref.name.info')}`,
@@ -1784,6 +1805,35 @@ async function applyVocabularyText(text: string): Promise<void> {
   render();
   playCue('tada');
   celebrate(r.headline);
+}
+let plog: ProblemState | null = null;
+let plogForm = { owner: '', name: '' };
+let plogNote = '';
+async function refreshProblems(): Promise<void> { try { plog = await host.problems(); } catch { plog = null; } render(); }
+function renderProblemLogBlock(): HTMLElement {
+  const p = plog;
+  const on = Boolean(p?.enabled);
+  const setNote = (r: { ok: boolean; error?: string; state?: ProblemState }) => { plogNote = r.ok ? '' : t('plog.err', { why: r.error ?? '?' }); if (r.state) plog = r.state; render(); };
+  return h('div', { class: 'pref', 'data-search': `${t('plog.title')} ${t('plog.info')} github gh private`.toLowerCase() },
+    h('div', { class: 'field__head' }, h('h2', {}, t('plog.title')), ...infoButton('plog.info', 'pref-plog')),
+    h('p', { class: 'muted' }, t('plog.count', { n: p?.count ?? 0 }), p?.lastSentAt ? ` · ${t('plog.sent', { when: new Date(p.lastSentAt).toLocaleString() })}` : ''),
+    p?.lastError ? h('p', { class: 'note note--bad', role: 'status' }, t('plog.err', { why: p.lastError })) : null,
+    plogNote ? h('p', { class: 'note note--bad', role: 'alert' }, plogNote) : null,
+    h('div', { class: 'row' },
+      p?.ghReady ? h('span', { class: 'chip chip--ok' }, t('plog.ready')) : h('button', { type: 'button', class: 'tonal-btn', onclick: async () => { await host.problemsSignIn(); } }, t('plog.signin')),
+      h('button', { type: 'button', class: 'text-btn', onclick: () => void refreshProblems() }, '↻')),
+    h('div', { class: 'row' },
+      h('label', { for: 'plog-owner', class: 'visually-hidden' }, t('plog.owner')),
+      h('input', { type: 'text', id: 'plog-owner', placeholder: t('plog.owner'), value: p?.repo?.owner ?? plogForm.owner, oninput: (e: Event) => { plogForm.owner = (e.target as HTMLInputElement).value; } }),
+      h('label', { for: 'plog-name', class: 'visually-hidden' }, t('plog.repo')),
+      h('input', { type: 'text', id: 'plog-name', placeholder: t('plog.repo'), value: p?.repo?.name ?? plogForm.name, oninput: (e: Event) => { plogForm.name = (e.target as HTMLInputElement).value; } }),
+      h('button', { type: 'button', class: 'tonal-btn', onclick: async () => setNote(await host.setProblems({ owner: plogForm.owner || p?.repo?.owner || '', name: plogForm.name || p?.repo?.name || '' })) }, t('plog.check'))),
+    switchRow(t('plog.auto'), on, async (v) => setNote(await host.setProblems({ enabled: v })), 'plog-auto'),
+    p?.preview ? h('details', { class: 'plog-preview' }, h('summary', {}, t('plog.preview')),
+      h('ul', {}, ...p.preview.entries.map((e) => h('li', {}, `${e.category} · ${e.code} × ${e.count} (${e.versions.join(', ')})`)))) : null,
+    h('div', { class: 'row' },
+      h('button', { type: 'button', class: 'filled-btn', disabled: !on || !p?.count, onclick: async () => setNote(await host.sendProblems()) }, t('plog.send')),
+      p?.count ? h('button', { type: 'button', class: 'text-btn', onclick: async () => { plog = await host.clearProblems(); render(); } }, t('plog.clear')) : null));
 }
 function renderVocabularyBlock(): HTMLElement {
   return h('div', { class: 'pref', 'data-search': `${t('vocab.title')} ${t('vocab.info')} json`.toLowerCase() },
@@ -2215,6 +2265,7 @@ setTimeout(() => void pollBuilding(), 3000);
 setInterval(() => void pollBuilding(), 2 * 60 * 1000);
 setTimeout(checkMess, 5000);
 
+void refreshProblems();
 void host.readVocabulary().then((r) => { setVocabulary(r); render(); }).catch(() => undefined);
 
 reconcileTabs();
